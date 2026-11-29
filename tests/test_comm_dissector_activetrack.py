@@ -85,7 +85,13 @@ def test_mavic2_activetrack_eye_fields(tmp_path):
         command += ["-e", f"dji_dumlv1.{field}"]
     result = subprocess.run(command, capture_output=True, text=True, check=True)
     assert "Lua: Error" not in result.stderr
-    rows = [line.split("|") for line in result.stdout.splitlines()]
+    # Only change into rows the lines which have proper amount of fields
+    # (skip info/debug/error messages)
+    rows = [
+        columns
+        for line in result.stdout.splitlines()
+        if len(columns := line.split("|")) == len(fields)
+    ]
     assert len(rows) == len(frames)
     assert rows[0][0] == "3"
     assert rows[1][1:3] == ["2", "0,1"]
