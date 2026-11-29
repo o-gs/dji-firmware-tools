@@ -30,6 +30,22 @@ def write_pcap(path, packets):
             out.write(data)
 
 
+def dissector_loaded(name):
+    """ The test environment may already contain tsharks init.lua which
+        automatically loads dissector. Check whether tshark already
+        supports a protocol, even without spacial command options.
+    """
+    protocols = subprocess.run(
+        ["tshark", "-G", "protocols"],
+        capture_output=True, text=True, check=True
+    ).stdout
+
+    return any(
+        line.split("\t")[2] == name
+        for line in protocols.splitlines()
+        if len(line.split("\t")) >= 3
+    )
+
 @pytest.mark.comm
 def test_mavic2_activetrack_eye_fields(tmp_path):
     if shutil.which("tshark") is None:
@@ -47,19 +63,24 @@ def test_mavic2_activetrack_eye_fields(tmp_path):
     capture = tmp_path / "synthetic-activetrack.pcap"
     write_pcap(capture, frames)
 
+    command = ["tshark", "-r", str(capture)]
+
     # Wireshark 4.6 loads dofile() in a fresh environment. Keep the upstream
     # dissector's child Lua files in the same environment for this test.
-    bootstrap = tmp_path / "load-duml.lua"
-    bootstrap.write_text(
-        "local shared = _ENV\n"
-        "dofile = function(path) return assert(loadfile(path, 't', shared))() end\n"
-        f"assert(loadfile('{LUA.as_posix()}', 't', shared))()\n"
-    )
+    if not dissector_loaded("dji_dumlv1"):
+        bootstrap = tmp_path / "load-duml.lua"
+        bootstrap.write_text(
+            "local shared = _ENV\n"
+            "dofile = function(path) return assert(loadfile(path, 't', shared))() end\n"
+            f"assert(loadfile('{LUA.as_posix()}', 't', shared))()\n"
+        )
+        command += ["-X", f"lua_script:{bootstrap}"]
+    command += [
+               "-o", 'uat:user_dlts:"User 3 (DLT=150)","dji_dumlv1","","","",""',
+               "-T", "fields", "-E", "separator=|", "-E", "occurrence=a"
+    ]
     fields = ("mbino_track_select_session_id", "mbino_multi_targets_count",
               "mbino_multi_target_index", "mbino_multi_state", "mbino_multi_state_mode")
-    command = ["tshark", "-r", str(capture), "-X", f"lua_script:{bootstrap}",
-               "-o", 'uat:user_dlts:"User 3 (DLT=150)","dji_dumlv1","","","",""',
-               "-T", "fields", "-E", "separator=|", "-E", "occurrence=a"]
     for field in fields:
         command += ["-e", f"dji_dumlv1.{field}"]
     result = subprocess.run(command, capture_output=True, text=True, check=True)
