@@ -215,6 +215,50 @@ CAMERA_UART_CMD_TEXT = {
     [0xFA] = 'Focus Infinite Set',
 }
 
+-- Camera - White Balance Env Set - 0x2c, White Balance Env Get - 0x2d
+-- Description: Sets or gets white balance mode, color temperature and tint.
+--   0x2c request: [mode:u8][color temp:u16][tint:s16], reply: [status:u8]
+--   0x2d request: empty, reply: [status:u8][mode:u8][color temp:u16][tint:s16]
+--   A reply carries status first, so in each direction the fields are at different offsets.
+--   Cameras which do not use tint may end the payload after color temperature.
+-- Supported in: DJI Transmission (HG330) monitor GUI, which reads the values with 0x2d
+--   and writes them back with 0x2c
+
+f.camera_white_balance_env_status = ProtoField.uint8 ("dji_dumlv1.camera_white_balance_env_status", "Status", base.HEX, nil, nil, "Zero on success")
+f.camera_white_balance_env_mode = ProtoField.uint8 ("dji_dumlv1.camera_white_balance_env_mode", "Mode", base.HEX, nil, nil, "Auto, preset or custom white balance; numbering not verified")
+f.camera_white_balance_env_color_temp = ProtoField.uint16 ("dji_dumlv1.camera_white_balance_env_color_temp", "Color Temperature (K)", base.DEC)
+f.camera_white_balance_env_tint = ProtoField.int16 ("dji_dumlv1.camera_white_balance_env_tint", "Tint", base.DEC, nil, nil, "Signedness not verified")
+
+local function camera_white_balance_env_dissector(pkt_length, buffer, pinfo, subtree)
+    local pack_type = bit32.rshift(bit32.band(buffer(8,1):uint(), 0x80), 7)
+
+    local offset = 11
+    local payload = buffer(offset, pkt_length - offset - 2)
+    offset = 0
+
+    if pack_type == 1 then -- Response
+        subtree:add_le (f.camera_white_balance_env_status, payload(offset, 1))
+        offset = offset + 1
+    end
+
+    if (payload:len() >= offset + 1) then
+        subtree:add_le (f.camera_white_balance_env_mode, payload(offset, 1))
+        offset = offset + 1
+    end
+
+    if (payload:len() >= offset + 2) then
+        subtree:add_le (f.camera_white_balance_env_color_temp, payload(offset, 2))
+        offset = offset + 2
+    end
+
+    if (payload:len() >= offset + 2) then
+        subtree:add_le (f.camera_white_balance_env_tint, payload(offset, 2))
+        offset = offset + 2
+    end
+
+    if (payload:len() ~= offset) then subtree:add_expert_info(PI_PROTOCOL,PI_WARN,"White Balance Env: Payload size different than expected") end
+end
+
 -- Camera - Camera Shutter Cmd - 0x7c
 
 f.camera_camera_shutter_cmd_shutter_type = ProtoField.uint8 ("dji_dumlv1.camera_camera_shutter_cmd_shutter_type", "Shutter Type", base.DEC)
@@ -1739,6 +1783,8 @@ local function camera_camera_tau_param_dissector(pkt_length, buffer, pinfo, subt
 end
 
 CAMERA_UART_CMD_DISSECT = {
+    [0x2c] = camera_white_balance_env_dissector,
+    [0x2d] = camera_white_balance_env_dissector,
     [0x7c] = camera_camera_shutter_cmd_dissector,
     [0x80] = camera_camera_state_info_dissector,
     [0x81] = camera_camera_shot_params_dissector,
