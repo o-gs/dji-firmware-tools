@@ -67,6 +67,7 @@ GENERAL_UART_CMD_TEXT = {
     [0x60] = 'Auto Test Info',
     [0x61] = 'Set Product Newest Ver',
     [0x62] = 'Get Product Newest Ver',
+    [0x81] = 'Upgrade Child Device Register', -- upgrade_add_child_dev_info
     [0xef] = 'Send Reserved Key',
     [0xf0] = 'Log Push',
     [0xf1] = 'Component Self Test State', -- The component is identified by sender field
@@ -941,6 +942,63 @@ local function general_set_gps_push_config_dissector(pkt_length, buffer, pinfo, 
     if (payload:len() ~= offset) then subtree:add_expert_info(PI_PROTOCOL,PI_WARN,"Set Gps Push Config: Payload size different than expected") end
 end
 
+-- General - Upgrade Child Device Register - 0x81
+-- Description: Exchange of identification records between a device being upgraded
+--   and the upgrade host. Seen when the upgrade module (ie. 13:2) sends its record
+--   to DJI Assistant (10:1), which replies with its own record ("Pc").
+--   Request: [name:32][address 1:8][address 2:8][reserved:16]
+--   Reply: [status:1][name:32][address 1:8][address 2:8][reserved:15]
+--   Address record: [index:u8][type:u8][reserved:6]. In a request, both addresses were
+--   the sender; in a reply, address 1 was the responder, address 2 the requester.
+-- Supported in: DJI Assistant firmware upgrade of HG330DS and ZV902 devices
+
+f.general_upgrade_child_dev_reg_status = ProtoField.uint8 ("dji_dumlv1.general_upgrade_child_dev_reg_status", "Status", base.HEX)
+f.general_upgrade_child_dev_reg_name = ProtoField.stringz ("dji_dumlv1.general_upgrade_child_dev_reg_name", "Name", base.NONE)
+f.general_upgrade_child_dev_reg_addr1 = ProtoField.bytes ("dji_dumlv1.general_upgrade_child_dev_reg_addr1", "Address 1", base.SPACE)
+f.general_upgrade_child_dev_reg_addr2 = ProtoField.bytes ("dji_dumlv1.general_upgrade_child_dev_reg_addr2", "Address 2", base.SPACE)
+f.general_upgrade_child_dev_reg_addr_index = ProtoField.uint8 ("dji_dumlv1.general_upgrade_child_dev_reg_addr_index", "Index", base.DEC)
+f.general_upgrade_child_dev_reg_addr_type = ProtoField.uint8 ("dji_dumlv1.general_upgrade_child_dev_reg_addr_type", "Type", base.DEC, DJI_DUMLv1_SRC_DEST_TEXT)
+f.general_upgrade_child_dev_reg_addr_reserved = ProtoField.bytes ("dji_dumlv1.general_upgrade_child_dev_reg_addr_reserved", "Reserved", base.SPACE)
+f.general_upgrade_child_dev_reg_reserved = ProtoField.bytes ("dji_dumlv1.general_upgrade_child_dev_reg_reserved", "Reserved", base.SPACE)
+
+local function general_upgrade_child_dev_reg_add_addr(subtree, field, payload, offset)
+    local addr_tree = subtree:add (field, payload(offset, 8))
+    addr_tree:add (f.general_upgrade_child_dev_reg_addr_index, payload(offset, 1))
+    addr_tree:add (f.general_upgrade_child_dev_reg_addr_type, payload(offset + 1, 1))
+    addr_tree:add (f.general_upgrade_child_dev_reg_addr_reserved, payload(offset + 2, 6))
+end
+
+local function general_upgrade_child_dev_reg_dissector(pkt_length, buffer, pinfo, subtree)
+    local pack_type = bit32.rshift(bit32.band(buffer(8,1):uint(), 0x80), 7)
+
+    local offset = 11
+    local payload = buffer(offset, pkt_length - offset - 2)
+    offset = 0
+
+    if pack_type == 1 then -- Response
+        subtree:add_le (f.general_upgrade_child_dev_reg_status, payload(offset, 1))
+        offset = offset + 1
+    end
+
+    if (payload:len() >= offset + 48) then
+        subtree:add (f.general_upgrade_child_dev_reg_name, payload(offset, 32))
+        offset = offset + 32
+
+        general_upgrade_child_dev_reg_add_addr(subtree, f.general_upgrade_child_dev_reg_addr1, payload, offset)
+        offset = offset + 8
+
+        general_upgrade_child_dev_reg_add_addr(subtree, f.general_upgrade_child_dev_reg_addr2, payload, offset)
+        offset = offset + 8
+
+        if (payload:len() > offset) then
+            subtree:add (f.general_upgrade_child_dev_reg_reserved, payload(offset, payload:len() - offset))
+            offset = payload:len()
+        end
+    end
+
+    if (offset ~= 64) then subtree:add_expert_info(PI_PROTOCOL,PI_WARN,"Upgrade Child Device Register: Payload size different than expected") end
+end
+
 -- General - Component Self Test State - 0xf1
 
 f.general_compn_state_current_state = ProtoField.uint32 ("dji_dumlv1.general_compn_state_current_state", "Current state", base.HEX)
@@ -978,15 +1036,32 @@ local function general_compn_state_dissector(pkt_length, buffer, pinfo, subtree)
 end
 
 -- General - Query Device Info - 0xff
+-- Description: Request is empty, reply is a build info string, ie. "NAVI ai900v3 20210702|181412".
+--   Some components start the reply with a status byte; a single byte reply is status only.
 
---f.general_query_device_info_unknown0 = ProtoField.none ("dji_dumlv1.general_query_device_info_unknown0", "Unknown0", base.NONE)
+f.general_query_device_info_status = ProtoField.uint8 ("dji_dumlv1.general_query_device_info_status", "Status", base.HEX)
+f.general_query_device_info_info = ProtoField.string ("dji_dumlv1.general_query_device_info_info", "Device Info", base.NONE)
 
 local function general_query_device_info_dissector(pkt_length, buffer, pinfo, subtree)
+    local pack_type = bit32.rshift(bit32.band(buffer(8,1):uint(), 0x80), 7)
+
     local offset = 11
     local payload = buffer(offset, pkt_length - offset - 2)
     offset = 0
 
-    if (offset ~= 0) then subtree:add_expert_info(PI_MALFORMED,PI_ERROR,"Query Device Info: Offset does not match - internal inconsistency") end
+    if pack_type == 1 then -- Response
+        -- A status byte is not printable, while the info string is
+        if (payload:len() == 1) or (payload(offset, 1):uint() < 0x20) then
+            subtree:add_le (f.general_query_device_info_status, payload(offset, 1))
+            offset = offset + 1
+        end
+
+        if (payload:len() > offset) then
+            subtree:add (f.general_query_device_info_info, payload(offset, payload:len() - offset))
+            offset = payload:len()
+        end
+    end
+
     if (payload:len() ~= offset) then subtree:add_expert_info(PI_PROTOCOL,PI_WARN,"Query Device Info: Payload size different than expected") end
 end
 
@@ -1010,6 +1085,7 @@ GENERAL_UART_CMD_DISSECT = {
     [0x42] = general_common_upgrade_status_dissector,
     [0x47] = general_power_state_dissector,
     [0x52] = general_set_gps_push_config_dissector,
+    [0x81] = general_upgrade_child_dev_reg_dissector,
     [0xf1] = general_compn_state_dissector,
     [0xff] = general_query_device_info_dissector,
 }
