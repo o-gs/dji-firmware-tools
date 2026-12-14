@@ -553,7 +553,7 @@ local function set_info(cmd, pinfo, valuestring)
     if tostring(pinfo.cols.info) ~= "" then
         pinfo.cols.info:append(", ")
     end
-    if valuestring[cmd] == nil then
+    if valuestring == nil or valuestring[cmd] == nil then
         pinfo.cols.info:append(string.format("%s (0x%02X)", "Unknown", cmd))
     else
         pinfo.cols.info:append(valuestring[cmd])
@@ -3466,6 +3466,15 @@ local DJI_DUMLv0_CMD_DISSECT = {
     [0xa0] = esc_throttle_telemetry_dissector,
 }
 
+-- Run a payload dissector; a Lua error caused by malformed payload is reported on the packet,
+-- instead of aborting dissection of the CRC and of further packets within the same buffer.
+local function call_payload_dissector(dissector, pkt_length, buffer, pinfo, payload_tree)
+    local ok, err = pcall(dissector, pkt_length, buffer, pinfo, payload_tree)
+    if not ok then
+        payload_tree:add_expert_info(PI_MALFORMED,PI_ERROR,"Payload dissection failed: " .. tostring(err))
+    end
+end
+
 -- Dissector top level function; is called within this dissector, but can also be called from outsude
 function dji_dumlv1_main_dissector(buffer, pinfo, subtree)
     local offset = 1
@@ -3531,7 +3540,7 @@ function dji_dumlv1_main_dissector(buffer, pinfo, subtree)
             local dissector = dissector_group[cmd]
 
             if dissector ~= nil then
-                dissector(pkt_length, buffer, pinfo, payload_tree)
+                call_payload_dissector(dissector, pkt_length, buffer, pinfo, payload_tree)
             end
 
         end
@@ -3556,7 +3565,7 @@ function dji_dumlv1_main_dissector(buffer, pinfo, subtree)
             local dissector = DJI_DUMLv0_CMD_DISSECT[cmd]
 
             if dissector ~= nil then
-                dissector(pkt_length, buffer, pinfo, payload_tree)
+                call_payload_dissector(dissector, pkt_length, buffer, pinfo, payload_tree)
             end
 
         end
