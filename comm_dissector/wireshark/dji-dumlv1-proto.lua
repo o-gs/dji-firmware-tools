@@ -3770,20 +3770,44 @@ function DJI_DUMLv1_PROTO.dissector (buffer, pinfo, tree)
 
 end
 
--- Heuritstic version, checks if packet is correct
-local function heuristic_dissector(buffer, pinfo, tree)
+-- Checks DUML header checksum - CRC-8 (polynomial 0x31, reflected) with seed 0x77,
+-- computed over the delimiter and the length field.
+local function heuristic_header_crc_ok(buffer, offset)
+    local crc = 0x77
+    for i = 0, 2 do
+        crc = bit32.bxor(crc, buffer(offset + i, 1):uint())
+        for _ = 1, 8 do
+            if bit32.band(crc, 1) ~= 0 then
+                crc = bit32.bxor(bit32.rshift(crc, 1), 0x8C)
+            else
+                crc = bit32.rshift(crc, 1)
+            end
+        end
+    end
+    return (crc == buffer(offset + 3, 1):uint())
+end
 
-    -- The Pkt start byte
+-- Heuristic version, checks if packet is correct.
+-- Dissects all complete packets in the buffer. Returns amount of packets dissected, and offset
+-- of an incomplete packet at end of the buffer (or nil if there is none).
+-- A packet is accepted as incomplete only if its header checksum matches; if the buffer ends
+-- before the checksum, only if there were valid packets before it.
+local function heuristic_dissect_packets(buffer, pinfo, tree)
+
     local num_packets = 0
     local offset = 0
 
-    local i = 0
     while (buffer:len() > offset) do
 
-        if (buffer:len() < 0xa) then break end
+        local remaining = buffer:len() - offset
 
         local pkt_type = buffer(offset,1):uint()
         if (pkt_type ~= 0x55) then break end
+
+        if (remaining < 3) then
+            if (num_packets > 0) then return num_packets, offset end
+            break
+        end
 
         -- [1-2] The Pkt length | protocol version
         local pkt_length = buffer(offset+1,2):le_uint()
@@ -3792,11 +3816,23 @@ local function heuristic_dissector(buffer, pinfo, tree)
         pkt_length = bit32.band(pkt_length, 0x03FF)
         pkt_protover = bit32.rshift(bit32.band(pkt_protover, 0xFC00), 10)
 
-        if (pkt_length > buffer:len()) then break end
         if (pkt_protover > 2) then break end
+        -- Shortest packets: DUML v0 without payload has 8 bytes, DUML v1 has 13
+        if (pkt_protover == 0 and pkt_length < 8) then break end
+        if (pkt_protover ~= 0 and pkt_length < 13) then break end
+
+        if (remaining < 4) then
+            if (num_packets > 0) then return num_packets, offset end
+            break
+        end
+
+        if (pkt_length > remaining) then
+            if heuristic_header_crc_ok(buffer, offset) then return num_packets, offset end
+            break
+        end
 
         num_packets = num_packets + 1
-        local subtree = tree:add (DJI_DUMLv1_PROTO, buffer())
+        local subtree = tree:add (DJI_DUMLv1_PROTO, buffer(offset, pkt_length))
         subtree:add (f.delimiter, buffer(offset, 1))
 
         dji_dumlv1_main_dissector(buffer(offset,pkt_length), pinfo, subtree)
@@ -3804,12 +3840,78 @@ local function heuristic_dissector(buffer, pinfo, tree)
 
     end
 
+    return num_packets, nil
+end
+
+-- USB bulk transfers may split a packet between URBs, and Wireshark has no desegmentation
+-- for USB. The beginning of an incomplete packet is stored per direction of the endpoint,
+-- and prepended to the next URB in the same direction. Frames with prepended data are kept
+-- to re-dissect them when the user selects a packet.
+local usb_pending = {}
+local usb_reassembled = {}
+
+local function heuristic_dissector_usb(buffer, pinfo, tree)
+
+    local conv_key = tostring(pinfo.src) .. ">" .. tostring(pinfo.dst)
+    local combined = nil
+
+    if pinfo.visited then
+        combined = usb_reassembled[pinfo.number]
+    elseif usb_pending[conv_key] ~= nil then
+        combined = ByteArray.new()
+        combined:append(usb_pending[conv_key])
+        combined:append(buffer:bytes())
+        usb_pending[conv_key] = nil
+        usb_reassembled[pinfo.number] = combined
+    end
+
+    local data = buffer
+    if combined ~= nil then
+        data = combined:tvb("Reassembled DUML")
+    end
+
+    local num_packets, pending_offset = heuristic_dissect_packets(data, pinfo, tree)
+
+    if pending_offset ~= nil then
+        if not pinfo.visited then
+            usb_pending[conv_key] = data(pending_offset):bytes()
+        end
+        tree:add (DJI_DUMLv1_PROTO, data(pending_offset), "DJI DUMLv1, incomplete packet - continues in next transfer")
+        return true
+    end
+
     return (num_packets > 0)
 end
 
+-- TCP segments may split a packet as well; the TCP dissector reassembles it on request.
+local function heuristic_dissector_tcp(buffer, pinfo, tree)
+
+    local num_packets, pending_offset = heuristic_dissect_packets(buffer, pinfo, tree)
+
+    if pending_offset ~= nil then
+        local remaining = buffer:len() - pending_offset
+        local needed = 0
+        -- With header checksum verified, the length field is trustworthy
+        if (remaining >= 4) then
+            needed = bit32.band(buffer(pending_offset+1,2):le_uint(), 0x03FF) - remaining
+        end
+        pinfo.desegment_offset = pending_offset
+        if (needed > 0) then
+            pinfo.desegment_len = needed
+        else
+            pinfo.desegment_len = DESEGMENT_ONE_MORE_SEGMENT
+        end
+        return true
+    end
+
+    return (num_packets > 0)
+end
 
 -- An initialization routine
 function DJI_DUMLv1_PROTO.init ()
+    -- Forget USB reassembly state from the previous capture
+    usb_pending = {}
+    usb_reassembled = {}
     -- Non-heuristic USB dissector registration would look like this
     --DissectorTable.get("usb.bulk"):add(0xffff, DJI_DUMLv1_PROTO)
     -- Bluetooth dissector, used for DJI Osmo and Ronin devices
@@ -3818,5 +3920,5 @@ function DJI_DUMLv1_PROTO.init ()
     DissectorTable.get("btatt.handle"):add(0x0013, DJI_DUMLv1_PROTO) -- Ronin (write)
 end
 
-DJI_DUMLv1_PROTO:register_heuristic("usb.bulk", heuristic_dissector)
-DJI_DUMLv1_PROTO:register_heuristic("tcp", heuristic_dissector)
+DJI_DUMLv1_PROTO:register_heuristic("usb.bulk", heuristic_dissector_usb)
+DJI_DUMLv1_PROTO:register_heuristic("tcp", heuristic_dissector_tcp)
