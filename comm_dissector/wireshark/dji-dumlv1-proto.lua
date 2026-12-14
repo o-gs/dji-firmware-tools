@@ -105,7 +105,7 @@ DJI_DUMLv1_CMD_SET_TEXT = {
     [21] = 'Glass',
     [22] = 'MavLink',
     [23] = 'Watch',
-    [28] = 'RM',
+    [28] = 'Third-party Camera', -- CAMERA_THIRDPARTY in the DJI Ronin app; previously labelled 'RM'
     [33] = 'MAX',
 }
 
@@ -522,6 +522,25 @@ local ADSB_UART_CMD_TEXT = {
     [0x17] = 'Push Avoidance Action Get ',
 }
 
+-- Cameras driven through a Ronin camera control port (RSS, USB, multi-camera
+-- cable, Bluetooth shutter). Names from CmdIdThirdPartyCamera, DJI Ronin app 2.2.2.
+local THIRDPARTY_CAMERA_UART_CMD_TEXT = {
+    [0x01] = 'Param Push',
+    [0x02] = 'Param Set',
+    [0x03] = 'Get Table',
+    [0x04] = 'Param Subscribe',
+    [0x06] = 'Get Frame',
+    [0x07] = 'Set Frame',
+    [0xa0] = 'Get Push Status Info',
+    [0xa1] = 'Get Push Lens Info',
+    [0xa2] = 'Set Action',
+    [0xa3] = 'Set Params',
+    [0xa6] = 'Set Ctrl Type',
+    [0xa7] = 'Set Camera Info',
+    [0xa8] = 'Get Camera Info',
+    [0xa9] = 'Get Push Camera Info',
+}
+
 -- NOTE: These were not found in CWD
 dofile(script_path .. 'dji-dumlv1-general.lua')
 dofile(script_path .. 'dji-dumlv1-camera.lua')
@@ -547,6 +566,7 @@ DJI_DUMLv1_CMD_TEXT = {
     [0x0f] = RTK_UART_CMD_TEXT,
     [0x10] = AUTO_UART_CMD_TEXT,
     [0x11] = ADSB_UART_CMD_TEXT,
+    [0x1c] = THIRDPARTY_CAMERA_UART_CMD_TEXT,
 }
 
 local function set_info(cmd, pinfo, valuestring)
@@ -3286,6 +3306,160 @@ local ADSB_UART_CMD_DISSECT = {
 
 }
 
+-- Third-party Camera - Param Push - 0x01
+-- Description: Parameters of a camera attached to the gimbal camera control port.
+--   One count byte, then [u16 param id][u8 length][value, little endian] per parameter.
+--   Layout per DataThirdPartyCameraParamPush in the DJI Ronin app 2.2.2.
+-- Supported in: RS 4 Pro gimbal 4.7
+
+enums.THIRDPARTY_CAMERA_PARAM_ID_ENUM = {
+    [0x0001] = 'Camera Type',
+    [0x0002] = 'Line Type',
+    [0x0003] = 'Capture Status',
+    [0x1001] = 'EV Mode',
+    [0x1002] = 'Aperture',
+    [0x1003] = 'Shutter',
+    [0x1004] = 'ISO',
+    [0x1005] = 'EV',
+    [0x2001] = 'Focus Rank',
+    [0x2002] = 'Zoom Rank',
+}
+
+enums.THIRDPARTY_CAMERA_TYPE_ENUM = {
+    [0xa6] = 'Hasselblad H6D-50c',
+    [0xa7] = 'Hasselblad H6D-100c',
+    [0xa8] = 'RED',
+    [0xa9] = 'ARRI',
+    [0xad] = 'Nikon (USB)',
+    [0xae] = 'Sony',
+    [0xaf] = 'Panasonic',
+    [0xb0] = 'Canon',
+    [0xb1] = 'Sony (default)',
+    [0xb2] = 'Hasselblad',
+    [0xb3] = 'Fujifilm',
+    [0xb4] = 'Blackmagic BMPCC',
+    [0xb5] = 'Z CAM',
+    [0xb6] = 'Olympus',
+    [0xb7] = 'Sigma',
+    [0xfe] = 'Third-party (general)',
+    [0xff] = 'None',
+}
+
+enums.THIRDPARTY_CAMERA_LINE_TYPE_ENUM = {
+    [0x00] = 'USB',
+    [0x01] = 'RSS',
+    [0x02] = 'Multi-camera cable',
+    [0x03] = 'Audio',
+    [0x05] = 'Bluetooth',
+    [0xff] = 'None',
+}
+
+enums.THIRDPARTY_CAMERA_CAPTURE_STATUS_ENUM = {
+    [0x00] = 'Not recording',
+    [0x01] = 'Start',
+    [0x02] = 'Recording',
+    [0x03] = 'Stop',
+    [0x07] = 'Other',
+}
+
+f.thirdparty_camera_param_push_count = ProtoField.uint8 ("dji_dumlv1.thirdparty_camera_param_push_count", "Param Count", base.DEC)
+f.thirdparty_camera_param_push_id = ProtoField.uint16 ("dji_dumlv1.thirdparty_camera_param_push_id", "Param", base.HEX, enums.THIRDPARTY_CAMERA_PARAM_ID_ENUM)
+f.thirdparty_camera_param_push_len = ProtoField.uint8 ("dji_dumlv1.thirdparty_camera_param_push_len", "Param Length", base.DEC)
+f.thirdparty_camera_param_push_camera_type = ProtoField.uint8 ("dji_dumlv1.thirdparty_camera_param_push_camera_type", "Camera Type", base.HEX, enums.THIRDPARTY_CAMERA_TYPE_ENUM)
+f.thirdparty_camera_param_push_line_type = ProtoField.uint8 ("dji_dumlv1.thirdparty_camera_param_push_line_type", "Line Type", base.HEX, enums.THIRDPARTY_CAMERA_LINE_TYPE_ENUM)
+f.thirdparty_camera_param_push_capture_status = ProtoField.uint8 ("dji_dumlv1.thirdparty_camera_param_push_capture_status", "Capture Status", base.DEC, enums.THIRDPARTY_CAMERA_CAPTURE_STATUS_ENUM)
+f.thirdparty_camera_param_push_value_u8 = ProtoField.uint8 ("dji_dumlv1.thirdparty_camera_param_push_value_u8", "Value", base.HEX)
+f.thirdparty_camera_param_push_value_u16 = ProtoField.uint16 ("dji_dumlv1.thirdparty_camera_param_push_value_u16", "Value", base.HEX)
+f.thirdparty_camera_param_push_value_u32 = ProtoField.uint32 ("dji_dumlv1.thirdparty_camera_param_push_value_u32", "Value", base.HEX)
+f.thirdparty_camera_param_push_value_bytes = ProtoField.bytes ("dji_dumlv1.thirdparty_camera_param_push_value_bytes", "Value", base.SPACE)
+
+local THIRDPARTY_CAMERA_PARAM_ENUM_FIELDS = {
+    [0x0001] = f.thirdparty_camera_param_push_camera_type,
+    [0x0002] = f.thirdparty_camera_param_push_line_type,
+    [0x0003] = f.thirdparty_camera_param_push_capture_status,
+}
+
+local function thirdparty_camera_param_push_dissector(pkt_length, buffer, pinfo, subtree)
+    local offset = 11
+    local payload = buffer(offset, pkt_length - offset - 2)
+    offset = 0
+
+    subtree:add_le (f.thirdparty_camera_param_push_count, payload(offset, 1))
+    offset = offset + 1
+
+    while (payload:len() >= offset + 3) do
+        local param_id = payload(offset, 2):le_uint()
+        local param_len = payload(offset + 2, 1):uint()
+        subtree:add_le (f.thirdparty_camera_param_push_id, payload(offset, 2))
+        subtree:add_le (f.thirdparty_camera_param_push_len, payload(offset + 2, 1))
+        offset = offset + 3
+
+        if (payload:len() < offset + param_len) then
+            subtree:add_expert_info(PI_MALFORMED,PI_ERROR,"Param Push: Parameter runs past the payload")
+            return
+        end
+
+        if (param_len == 1 and THIRDPARTY_CAMERA_PARAM_ENUM_FIELDS[param_id] ~= nil) then
+            subtree:add_le (THIRDPARTY_CAMERA_PARAM_ENUM_FIELDS[param_id], payload(offset, 1))
+        elseif (param_len == 1) then
+            subtree:add_le (f.thirdparty_camera_param_push_value_u8, payload(offset, 1))
+        elseif (param_len == 2) then
+            subtree:add_le (f.thirdparty_camera_param_push_value_u16, payload(offset, 2))
+        elseif (param_len == 4) then
+            subtree:add_le (f.thirdparty_camera_param_push_value_u32, payload(offset, 4))
+        elseif (param_len > 0) then
+            subtree:add (f.thirdparty_camera_param_push_value_bytes, payload(offset, param_len))
+        end
+        offset = offset + param_len
+    end
+
+    if (payload:len() ~= offset) then subtree:add_expert_info(PI_PROTOCOL,PI_WARN,"Param Push: Payload size different than expected") end
+end
+
+-- Third-party Camera - Set Action - 0xa2
+-- Description: Triggers an action on the attached camera. The request is an u16 action,
+--   the reply carries a status byte, 0 on success. Layout per DataThirdPartyCameraSetAction
+--   in the DJI Ronin app 2.2.2.
+-- Supported in: UNKNOWN
+
+enums.THIRDPARTY_CAMERA_ACTION_ENUM = {
+    [1] = 'Capture',
+    [2] = 'Stop Capture',
+    [3] = 'Start Record',
+    [4] = 'Stop Record',
+    [5] = 'Center AF',
+    [6] = 'Focus Offset',
+    [100] = 'Other',
+}
+
+f.thirdparty_camera_set_action_action = ProtoField.uint16 ("dji_dumlv1.thirdparty_camera_set_action_action", "Action", base.DEC, enums.THIRDPARTY_CAMERA_ACTION_ENUM)
+f.thirdparty_camera_set_action_status = ProtoField.uint8 ("dji_dumlv1.thirdparty_camera_set_action_status", "Status", base.HEX)
+
+local function thirdparty_camera_set_action_dissector(pkt_length, buffer, pinfo, subtree)
+    local pack_type = bit32.rshift(bit32.band(buffer(8,1):uint(), 0x80), 7)
+
+    local offset = 11
+    local payload = buffer(offset, pkt_length - offset - 2)
+    offset = 0
+
+    if pack_type == 0 then -- Request
+        if (payload:len() >= 2) then
+            subtree:add_le (f.thirdparty_camera_set_action_action, payload(offset, 2))
+            offset = offset + 2
+        end
+    else -- Response
+        subtree:add_le (f.thirdparty_camera_set_action_status, payload(offset, 1))
+        offset = offset + 1
+    end
+
+    if (payload:len() ~= offset) then subtree:add_expert_info(PI_PROTOCOL,PI_WARN,"Set Action: Payload size different than expected") end
+end
+
+local THIRDPARTY_CAMERA_UART_CMD_DISSECT = {
+    [0x01] = thirdparty_camera_param_push_dissector,
+    [0xa2] = thirdparty_camera_set_action_dissector,
+}
+
 DJI_DUMLv1_CMD_DISSECT = {
     [0x00] = GENERAL_UART_CMD_DISSECT,
     [0x01] = SPECIAL_UART_CMD_DISSECT,
@@ -3304,7 +3478,8 @@ DJI_DUMLv1_CMD_DISSECT = {
     [0x0e] = DATA_LOG_UART_CMD_DISSECT,
     [0x0f] = RTK_UART_CMD_DISSECT,
     [0x10] = AUTO_UART_CMD_DISSECT,
-    [0x11] = ADSB_UART_CMD_DISSECT, 
+    [0x11] = ADSB_UART_CMD_DISSECT,
+    [0x1c] = THIRDPARTY_CAMERA_UART_CMD_DISSECT,
 }
 
 -- Top level packet fields
