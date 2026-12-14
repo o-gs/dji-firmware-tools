@@ -457,12 +457,14 @@ end
 
 -- General - FileTrans General Trans - 0x2a
 -- Description: Used to transfer files from PC to m0801, ie. Inspire software licenses.
+--   Also used by DJI Assistant to send firmware packages; then data parts may use phase 4.
 -- Supported in: WM620_FW_01.02.0300_m0800
 
 enums.COMMON_FILETRANS_GENERAL_TRANS_PHASE_ENUM = {
     [1]="Begin transfer",
     [2]="Data part",
     [3]="Finish transfer",
+    [4]="Data part (alternate)",
 }
 
 f.general_filetrans_general_trans_phase = ProtoField.uint8 ("dji_dumlv1.general_filetrans_general_trans_phase", "Transfer Phase", base.DEC, enums.COMMON_FILETRANS_GENERAL_TRANS_PHASE_ENUM, nil, nil)
@@ -472,6 +474,7 @@ f.general_filetrans_general_trans_unknown1 = ProtoField.bytes ("dji_dumlv1.gener
 f.general_filetrans_general_trans_data = ProtoField.bytes ("dji_dumlv1.general_filetrans_general_trans_data", "Data", base.SPACE)
 f.general_filetrans_general_trans_fname_len = ProtoField.uint8 ("dji_dumlv1.general_filetrans_general_trans_fname", "File Name Length", base.DEC)
 f.general_filetrans_general_trans_fname = ProtoField.string ("dji_dumlv1.general_filetrans_general_trans_fname", "File Name", base.NONE, nil, nil)
+f.general_filetrans_general_trans_unknown2 = ProtoField.bytes ("dji_dumlv1.general_filetrans_general_trans_unknown2", "Unknown2", base.SPACE, nil, nil, "Follows file name in Begin transfer request on some platforms")
 
 f.general_filetrans_general_trans_resp_phase = ProtoField.uint8 ("dji_dumlv1.general_filetrans_general_trans_resp_phase", "Response for Transfer Phase", base.DEC, enums.COMMON_FILETRANS_GENERAL_TRANS_PHASE_ENUM, nil, nil)
 f.general_filetrans_general_trans_status = ProtoField.uint8 ("dji_dumlv1.general_filetrans_general_trans_status", "Status", base.HEX)
@@ -502,7 +505,12 @@ local function general_filetrans_general_trans_dissector(pkt_length, buffer, pin
             subtree:add_le (f.general_filetrans_general_trans_fname, payload(offset, fname_len))
             offset = offset + fname_len
 
-        elseif phase == 2 then
+            if (payload:len() > offset) then
+                subtree:add_le (f.general_filetrans_general_trans_unknown2, payload(offset, payload:len() - offset))
+                offset = payload:len()
+            end
+
+        elseif phase == 2 or phase == 4 then
 
             subtree:add_le (f.general_filetrans_general_trans_partno, payload(offset, 4))
             offset = offset + 4
@@ -528,8 +536,8 @@ local function general_filetrans_general_trans_dissector(pkt_length, buffer, pin
             subtree:add_le (f.general_filetrans_general_trans_status, payload(offset, 1))
             offset = offset + 1
 
-            subtree:add_le (f.general_filetrans_general_trans_res_unknown0, payload(offset, 5))
-            offset = offset + 5
+            subtree:add_le (f.general_filetrans_general_trans_res_unknown0, payload(offset, payload:len() - offset))
+            offset = payload:len()
 
         elseif (payload:len() >= 5) then
 
@@ -550,7 +558,7 @@ local function general_filetrans_general_trans_dissector(pkt_length, buffer, pin
 
         end
 
-        if (offset ~= 1) and (offset ~= 5) and (offset ~= 6) then subtree:add_expert_info(PI_MALFORMED,PI_ERROR,"FileTrans General Trans: Offset does not match - internal inconsistency") end
+        if (offset ~= 1) and (offset ~= 5) and (offset < 6) then subtree:add_expert_info(PI_MALFORMED,PI_ERROR,"FileTrans General Trans: Offset does not match - internal inconsistency") end
     end
 
     if (payload:len() ~= offset) then subtree:add_expert_info(PI_PROTOCOL,PI_WARN,"FileTrans General Trans: Payload size different than expected") end
