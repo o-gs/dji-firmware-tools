@@ -2830,6 +2830,7 @@ end
 
 -- ESC - ESC Mute Set - 0xB0
 -- Sent by the A3 FC (escm_set_mute) to every ESC; the request has no payload.
+-- Also seen on the Inspire 2 (WM620) ESC bus.
 
 f.esc_mute_set_status = ProtoField.uint8 ("dji_dumlv1.esc_mute_set_status", "Status", base.HEX)
 
@@ -3534,6 +3535,7 @@ local DJI_DUMLv0_CMD_TEXT = {
 
 -- ESC Throttle and Telemetry - 0xA0
 -- Seen in: M600 Pro A3 FC m0306 v01.00.01.65 and its ESC m1200 v01.37.0256.
+-- Also seen on the Inspire 2 (WM620) ESC bus, with four motors.
 -- The FC sends a request every 10 ms with one throttle word per motor; only the ESC addressed by Poll Index
 -- answers, with its telemetry. Mode 0x40/0x41 is used for ID assignment: the ESC which has just received
 -- a series of 500 us pulses on its PWM line takes Poll Index as its ID.
