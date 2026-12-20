@@ -790,6 +790,7 @@ def flyc_param_value_to_str(po, paraminfo, param_value):
         param_bs = bytes(param_value[:8])
         value_str = "{:f}".format(struct.unpack("<d", param_bs)[0])
     else: # array or future type
+        param_bs = bytes(param_value[:paraminfo.size])
         value_str = ' '.join('{:02x}'.format(x) for x in param_bs)
     return value_str
 
