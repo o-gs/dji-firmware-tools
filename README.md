@@ -568,6 +568,13 @@ Example of unsealing BQ30z55 (enabling write capabilities), with default SHA-1 k
 
 ```./comm_sbs_bqctrl.py -v --bus "i2c:2" --dev_address 0x0b --chip BQ30z55 --short sealing Unseal```
 
+On a PC without native I2C, an Arduino can act as UART-to-I2C bridge, using [ui2c](https://github.com/Alter-1/ui2c)
+(place its `ui2c.py` beside the tool). Example of reading BatteryStatus() through such bridge:
+
+```./comm_sbs_bqctrl.py -v --bus "ui2c:/dev/ttyUSB0:115200" --dev_address 0x0b read BatteryStatus```
+
+The ui2c v1.0 bridge transfers at most 32 bytes, so longer block responses are truncated and padded with zeros.
+
 ### tests
 
 The `tests` folder contains a collection of scripts which can be used to verify

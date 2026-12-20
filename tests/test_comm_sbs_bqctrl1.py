@@ -231,3 +231,55 @@ def test_comm_sbs_bqctrl_data_flash(capsys, chip_name, flash_start, flash_end, f
             comm_sbs_bqctrl_main(command[1:])
         capstdout, _ = capsys.readouterr()
     pass
+
+
+@pytest.mark.comm
+def test_comm_sbs_bqctrl_ui2c_bus(capsys):
+    """ Test selecting UART-to-I2C bridge bus, with simulated battery.
+    """
+    command = [os.path.join(".", "comm_sbs_bqctrl.py"), "-v", "--dry-run", "--bus", "ui2c:/dev/ttyUSB0:115200",
+      "--chip", "BQ30z55", "read", "DeviceName"]
+    LOGGER.info(' '.join(command))
+    with patch.object(sys, 'argv', command):
+        comm_sbs_bqctrl_main(command[1:])
+    capstdout, _ = capsys.readouterr()
+    assert "DeviceName:" in capstdout
+
+
+@pytest.mark.comm
+@pytest.mark.parametrize("api_sub_type,accepted", [("ui2c", True), ("", False), ])
+def test_comm_sbs_bqctrl_ui2c_truncated_block(monkeypatch, api_sub_type, accepted):
+    """ Test that block responses truncated to 32 bytes are accepted only from UART-to-I2C bridge.
+    """
+    import comm_sbs_bqctrl
+    from types import SimpleNamespace
+    # Block declaring 33 bytes of payload, but the transfer ends after 32 bytes
+    block = bytes([33]) + bytes(range(1, 32))
+
+    class FakeMsg(SimpleNamespace):
+        def __bytes__(self):
+            return self.data
+
+        @staticmethod
+        def write(addr, buf):
+            return FakeMsg(data=bytes(buf))
+
+        @staticmethod
+        def read(addr, length):
+            return FakeMsg(data=b'', length=length)
+
+    class FakeBus:
+        pec = False
+
+        def i2c_rdwr(self, part_write, part_read):
+            part_read.data = block[:part_read.length]
+
+    monkeypatch.setattr(comm_sbs_bqctrl, 'i2c_msg', FakeMsg, raising=False)
+    po = SimpleNamespace(api_type="i2c", api_sub_type=api_sub_type, verbose=0)
+    cmd = SimpleNamespace(value=0x21, name="DeviceChemistry")
+    if accepted:
+        v = comm_sbs_bqctrl.smbus_read_block_for_basecmd(FakeBus(), 0x0b, cmd, cmd.name, "byte[33]", po)
+        assert v == block[1:] + b'\0' * 2
+    else:
+        with pytest.raises(ValueError):
+            comm_sbs_bqctrl.smbus_read_block_for_basecmd(FakeBus(), 0x0b, cmd, cmd.name, "byte[33]", po)
