@@ -458,9 +458,12 @@ Example of asking Flight Controller for hardware and firmware version data (Mavi
 
 USB bulk mode requires PyUSB and a native USB backend. The tools retain the
 existing preference for libusb-0.1, followed by PyUSB's automatic backend
-selection. On Windows, if no system backend can be loaded, they also try
-`libusb0.dll` beside `comm_serialtalk.py` in the project root, regardless of the
-current working directory. The DLL is a local dependency and is not bundled.
+selection. If no system backend can be loaded, they use the libusb-1.0 library
+bundled with [libusb-package](https://pypi.org/project/libusb-package/), when
+installed (`python -m pip install libusb-package`); this works on any OS and
+needs no separate download. On Windows, they then try `libusb0.dll` beside
+`comm_serialtalk.py` in the project root, regardless of the current working
+directory. The DLL is a local dependency and is not bundled.
 
 Both communication tools accept an explicit libusb-0.1 library override, for
 example `--libusb-path C:\path\to\libusb0.dll`. An invalid override reports an

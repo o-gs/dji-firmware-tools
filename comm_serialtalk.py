@@ -204,8 +204,17 @@ LIBUSB_WIN32_DOWNLOAD_URL = (
 )
 
 
+def get_libusb_package_backend():
+    """Get libusb-1.0 backend bundled with libusb-package, if installed."""
+    try:
+        import libusb_package
+    except ImportError:
+        return None
+    return libusb_package.get_libusb1_backend()
+
+
 def find_usb_devices(libusb_path=None):
-    """Preserve system backend selection, with an optional local Windows DLL."""
+    """Preserve system backend selection, with optional pip-installed or local Windows libusb."""
     import usb.core
     import usb.backend.libusb0 as myusb
 
@@ -225,6 +234,11 @@ def find_usb_devices(libusb_path=None):
         except usb.core.NoBackendError:
             pass
 
+        # No system library; libusb-package bundles libusb-1.0 for each platform.
+        mybackend = get_libusb_package_backend()
+        if mybackend is not None:
+            return usb.core.find(idVendor=0x2ca3, find_all=True, backend=mybackend)
+
         if sys.platform == 'win32':
             attempted_path = os.path.join(
               os.path.dirname(os.path.abspath(__file__)), 'libusb0.dll')
@@ -241,15 +255,16 @@ def find_usb_devices(libusb_path=None):
           attempted_path, sizeof(c_void_p) * 8)
     if sys.platform == 'win32':
         message += (
-          "\nInstall a compatible USB backend, or place libusb0.dll matching "
+          "\nInstall a compatible USB backend, e.g. 'pip install libusb-package', "
+          "or place libusb0.dll matching "
           "Python's architecture beside comm_serialtalk.py (project root). "
           "Use --libusb-path to select a libusb-0.1 library explicitly."
           "\nTested Windows binaries: {}".format(LIBUSB_WIN32_DOWNLOAD_URL))
     else:
         message += (
           "\nInstall a PyUSB-compatible native libusb library using your "
-          "system package manager, or select a libusb-0.1 library with "
-          "--libusb-path.")
+          "system package manager or 'pip install libusb-package', or select "
+          "a libusb-0.1 library with --libusb-path.")
     raise usb.core.NoBackendError(message)
 
 
