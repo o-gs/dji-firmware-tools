@@ -127,6 +127,7 @@ class FLYC_PARAM_CMD(DecoratedEnum):
     LIST = 0
     GET = 1
     SET = 2
+    DUMP = 3
 
 
 class GIMBAL_CALIB_CMD(DecoratedEnum):
@@ -1020,6 +1021,28 @@ def do_flyc_param_request_2015_set(po, ser):
     flyc_param_request_2015_print_response(po, None, paraminfo, rplpayload)
 
 
+def do_flyc_param_request_2015_dump(po, ser):
+    """ Get values of a range of flyc parameters on platforms with single, linear parameters table.
+    """
+    # Print result data header
+    flyc_param_request_2015_print_response(po, True, None, True)
+
+    for idx in range(po.start, po.start+po.count):
+        paraminfo = flyc_param_request_2015_get_param_info_by_index(po, ser, idx)
+
+        if sizeof(paraminfo) <= 4:
+            if (po.verbose > 0):
+                print("Response on parameter {:d} indicates end of list.".format(idx))
+            break
+        try:
+            rplpayload = flyc_param_request_2015_read_param_value_by_hash(po, ser, paraminfo.name.decode("utf-8"))
+        except (LookupError, ValueError) as ex:
+            eprint("Cannot read value of parameter {:d}: {:s}".format(idx, str(ex)))
+            rplpayload = None
+        # Print the result data
+        flyc_param_request_2015_print_response(po, idx, paraminfo, rplpayload)
+
+
 def do_flyc_param_request_2017_list(po, ser):
     """ List flyc parameters on platforms with multiple parameter tables.
 
@@ -1068,6 +1091,49 @@ def do_flyc_param_request_2017_get(po, ser):
     # Print the result data
     flyc_param_request_2015_print_response(po, None, None, True)
     flyc_param_request_2015_print_response(po, None, paraminfo, rplpayload)
+
+
+def do_flyc_param_request_2017_dump(po, ser):
+    """ Get values of a range of flyc parameters on platforms with multiple parameter tables.
+
+        The values are read by hash, or by table index if po.alt is set.
+    """
+    do_assistant_unlock(po, ser)
+    # Get info on tables first, so we can flatten them
+    table_attribs = []
+    for table_no in range(0, 255):
+        tab_attr = flyc_param_request_2017_get_table_attribs(po, ser, table_no)
+        if sizeof(tab_attr) <= 2:
+            if (po.verbose > 0):
+                print("Response on table no {:d} indicates end of list.".format(table_no))
+            break
+        table_attribs.append(tab_attr)
+    # Print result data header
+    flyc_param_request_2017_print_response(po, True, None, True)
+    idx = 0
+    for tab_attr in table_attribs:
+        for tbl_idx in range(0, tab_attr.entries_num):
+            if idx >= po.start+po.count:
+                return
+            if idx >= po.start:
+                paraminfo = flyc_param_request_2017_get_param_info_by_index(po, ser, tab_attr.table_no, tbl_idx)
+                if sizeof(paraminfo) <= 4:
+                    eprint("Response on parameter {:d} indicates end of list despite larger size reported.".format(idx))
+                    # do not break - this may be error with one specific parameter
+                else:
+                    try:
+                        if not po.alt:
+                            rplpayload = flyc_param_request_2015_read_param_value_by_hash(po, ser,
+                              paraminfo.name.decode("utf-8"))
+                        else:
+                            rplpayload = flyc_param_request_2017_read_param_value_by_index(po, ser,
+                              paraminfo.table_no, paraminfo.param_index)
+                    except (LookupError, ValueError) as ex:
+                        eprint("Cannot read value of parameter {:d}: {:s}".format(idx, str(ex)))
+                        rplpayload = None
+                    # Print the result data
+                    flyc_param_request_2017_print_response(po, idx, paraminfo, rplpayload)
+            idx += 1
 
 
 def flyc_param_request_2017_get_param_info_by_name_search(po, ser, param_name):
@@ -1161,6 +1227,8 @@ def do_flyc_param_request(po):
                 do_flyc_param_request_2017_set(po, ser)
             else:
                 do_flyc_param_request_2017_set_alt(po, ser)
+        elif po.subcmd == FLYC_PARAM_CMD.DUMP:
+            do_flyc_param_request_2017_dump(po, ser)
         else:
             raise ValueError("Unrecognized {:s} command: {:s}.".format(po.svcmd.name, po.subcmd.name))
     else:
@@ -1170,6 +1238,8 @@ def do_flyc_param_request(po):
             do_flyc_param_request_2015_get(po, ser)
         elif po.subcmd == FLYC_PARAM_CMD.SET:
             do_flyc_param_request_2015_set(po, ser)
+        elif po.subcmd == FLYC_PARAM_CMD.DUMP:
+            do_flyc_param_request_2015_dump(po, ser)
         else:
             raise ValueError("Unrecognized {:s} command: {:s}.".format(po.svcmd.name, po.subcmd.name))
 
@@ -1880,6 +1950,18 @@ def main():
     subpar_flycpar_set.add_argument('--alt', action='store_true',
             help="use alternative way; try in case the normal one does not work")
     subpar_flycpar_set.add_argument('-f', '--fmt', default='simple', type=str,
+            choices=['simple', '1line', '2line', 'tab', 'csv'],
+            help="output format")
+
+    subpar_flycpar_dump = subpar_flycpar_subcmd.add_parser('dump',
+            help="list FlyC Parameters with their current values")
+    subpar_flycpar_dump.add_argument('-s', '--start', default=0, type=int,
+            help="starting index")
+    subpar_flycpar_dump.add_argument('-c', '--count', default=100, type=int,
+            help="amount of entries to show")
+    subpar_flycpar_dump.add_argument('--alt', action='store_true',
+            help="use alternative way; try in case the normal one does not work")
+    subpar_flycpar_dump.add_argument('-f', '--fmt', default='simple', type=str,
             choices=['simple', '1line', '2line', 'tab', 'csv'],
             help="output format")
 

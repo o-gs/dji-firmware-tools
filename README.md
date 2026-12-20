@@ -528,6 +528,10 @@ Example of getting value of Flight Controller Parameters on Spark:
 
 ```./comm_og_service_tool.py --port /dev/ttyUSB0 -vv SPARK FlycParam get g_config.flying_limit.max_height_0 --fmt=2line```
 
+Example of listing Flight Controller Parameters 0-50 on Spark, with their current values:
+
+```./comm_og_service_tool.py --port /dev/ttyUSB0 SPARK FlycParam dump --start=0 --count=50 --fmt=1line```
+
 Example of setting value of Flight Controller Parameters on Spark:
 
 ```./comm_og_service_tool.py --port /dev/ttyUSB0 -vv SPARK FlycParam set g_config.flying_limit.max_height_0 500```

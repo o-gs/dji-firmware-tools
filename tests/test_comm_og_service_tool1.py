@@ -79,6 +79,29 @@ def test_comm_og_service_tool_flyc_param_set(capsys):
     pass
 
 @pytest.mark.comm
+def test_comm_og_service_tool_flyc_param_dump(capsys):
+    """ Test dump function using typical answers.
+    """
+    # Single parameters table; the typical answer is an array parameter
+    command = [os.path.join(".", "comm_og_service_tool.py"), "-vvv", "--dry-test", "--port", "/dev/ttyUSB1", "p3x", "FlycParam", "dump", "--start=100", "--count=2", "--fmt=tab"]
+    LOGGER.info(' '.join(command))
+    with patch.object(sys, 'argv', command):
+        comm_og_service_tool_main()
+    capstdout, _ = capsys.readouterr()
+    assert "idx\tname\ttypeId\tsize\tattr\tmin\tmax\tdeflt\tvalue" in capstdout.splitlines()
+    assert len(re.findall(r"^10[01]\tglobal\.status\t10\t16\t0x0000\t0\t0\t0\tf4 01( 00){14}$", capstdout, re.MULTILINE)) == 2
+
+    # Multiple parameter tables; read by hash, then by table index
+    for alt in ([], ["--alt"]):
+        command = [os.path.join(".", "comm_og_service_tool.py"), "-vvv", "--dry-test", "--port", "/dev/ttyUSB1", "SPARK", "FlycParam", "dump", "--count=3"] + alt
+        LOGGER.info(' '.join(command))
+        with patch.object(sys, 'argv', command):
+            comm_og_service_tool_main()
+        capstdout, _ = capsys.readouterr()
+        assert capstdout.count("g_config.mr_craft.rotor_6_cfg.thrust = ") == 3
+    pass
+
+@pytest.mark.comm
 def test_comm_og_service_tool_gimbal_calib(capsys):
     """ Test gimbal calibration function using typical answers.
     """
