@@ -145,6 +145,10 @@ keys = {
         # GL150 FW V01.00.0600, LT150 FW V01.00.0600,
         0xff, 0x94, 0x76, 0xf7, 0x8a, 0x89, 0xb9, 0x44, 0x9b, 0x6a, 0x90, 0x55, 0x64, 0x13, 0xb9, 0xc3
     ]),
+    "tbie":  bytes([ # Development Trusted Boot Image Encryption key; added 2026-12-24
+        # stored beside RUEK in Trusted OS image; used for: development images signed with rrak
+        0xba, 0xba, 0x6b, 0x29, 0x77, 0x7b, 0x87, 0x70, 0x2b, 0x31, 0x61, 0x8c, 0xfa, 0x72, 0xc5, 0x59
+    ]),
     "UFIE-2021-08":  bytes([ # Update Firmware Image Encryption key; published 2022-04-01 by Felix Domke
         # first use on 2021-08-28; used for: WM260 FW V00.20.0101-V90.04.1050, WM2605,
         # WM265e FW V00.01.0101 (only),
@@ -402,6 +406,34 @@ keys = {
         "ebeb4b8a13f78fe34a1c51222935cc4bcf05717a36621b432174c70977f7188a"
         "cb2e373dcdffcc719019fd148ef263fc2172d1002b800cc5c2395224ef23baf4"
         "4ad51bd6474071ab01000100"
+    )),
+    "rrak-3072":  bytes.fromhex(( # Development RSA Auth Key, 3072-bit; added 2026-12-24
+        # stored in Trusted OS image; used for: development images encrypted with tbie
+        "60000000d9e277be97826f7a0da1b8136f32d3784f5f628866be87bb391622f7"
+        "4f5d3b6450eec8b4ac5b97b92e6ddd4c7c98b8047dc78a125598ee9968f519fa"
+        "92cb0ed09a0adf45b864eca1fb6be64a9d434d913f37cb82778d5f99da57a8fb"
+        "274f5783dd75c48d27782daa0785746932638445b6c3fe03a2c99cf5efb2c1b3"
+        "55351b74a97a6a14d7dcd1ed223e17cccf5c785db5b541349cb8a9903927b1f9"
+        "6aa2cd122e7dd1521244e07c45f3b901c8716aaf2b2940761fbdc76c8f76dd47"
+        "4ea160c21843399a4651d7002b1a639bf11357129f88414930665597c945c8fd"
+        "ec6396e8612a6dffc42a8134382dfa10ee53ac8771e3f2a35adf8bb1912c71fe"
+        "bd6501a2464ce6a84bfd67fcad2d6f3fdf92543cdd599bcc12ace804265a172f"
+        "767342ab1b391598bab6266321b0754683b9554c57ee3d7ede58817b4765e35d"
+        "5f4000f4f52d77e1eec99abe9bcd2f033debae5d71dc2e23c9c2378583593c9d"
+        "d07004f0d7061e950a6956175bcd3ff96b997de709f65888791be3059ba10e28"
+        "6822d04011c27aa72bfb420deeb18010ee532ac60119515eba6f0c2f5903d068"
+        "6e2e5277a4d7f7f2123de75f7671cbd18ce4bef6242ca60750a6e99bcc401e5b"
+        "b87fce7cd848e914dc400defabed946e1ac783196fedd1ac9191cb6d1b5c2799"
+        "d08ca2721990332967cf1ae2e917a9c505a0a28d50771bc4357dbeeda58ebd95"
+        "86698d205d446452cfe22f2e8edf6a5c2ef5cb30a8b9450dcde78104038aba93"
+        "b273b8838badd9215d5423907442d4ea3c9f1faf744656b925d33771170dbb01"
+        "557cd9811bf48370d138e8cedb00adc756893b1f633a6ccd6627dd087b18c61a"
+        "c2ebba0bb18d705b1206e4d6344a75dd07efb16ed24e62832c2b0da39efecf1e"
+        "4542842e65e02af48a5bc53efcafe8ba75a0d5929bf712dd6e7d49caf425740a"
+        "7471ce9057b5704c4fce94f9d01a821e2cc8ab6b68d7228f381b163e3ade1718"
+        "d9bd265ae75e2872349117be99d175df8b4147e9cc5d244bad777a087fc03f93"
+        "82d2bae19736f97b6fe3f9d853615e96f5251ed2fe36ed985d7819957020af19"
+        "d65b163337e9f05a01000100"
     )),
     "GFAK":  bytes.fromhex(( # Geofence Auth Key v1; published 2017-06-27 by Freek van Tienen
         "400000009b57a8886dc93e041e14808e38d810376d976948e8784b4ac0464881"
